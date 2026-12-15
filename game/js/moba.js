@@ -25,6 +25,7 @@
   function $(s, r) { return (r || document).querySelector(s); }
 
   /* ---------------- 地图 ---------------- */
+  var BUILD = '2026-12-15l';
   var WORLD = { w: 2560, h: 1440 };
   var VIEW_W = 1060;
 
@@ -88,7 +89,7 @@
     diag: null,
     checkReady: false,
     checkSource: '',
-    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '', peerLockId: 0, guestLockSent: -1, warnAt: -9, driftWarnAt: -9 },
+    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '', peerLockId: 0, guestLockSent: -1, warnAt: -9, driftWarnAt: -9, ackCount: 0, hostAck: 0 },
     mirror: false,
     netSentAt: 0
   };
@@ -781,6 +782,14 @@
 
     if (msg.type === 'diag') {
       G.diag = msg;
+      // 桥启动时带 --net host/guest，这里直接确定自己是哪一边，不必等匹配通知
+      if (G.mode === 'net' && msg.net && msg.net !== 'none') {
+        var id = msg.net === 'guest' ? 2 : 1;
+        if (G.net.player !== id) {
+          G.net.player = id;
+          if (G.phase === 'playing') applyNetRole();
+        }
+      }
       updateWSState();
       if (el.checkModal && !el.checkModal.classList.contains('hidden')) runChecks();
       return;
@@ -829,7 +838,7 @@
       }
       if (G.phase === 'playing') {
         applyNetRole();
-        toast('联机身份已切到 P' + G.net.player + (G.net.player === 2 ? '（加入方）' : '（主机）'));
+        toast('联机身份已切到 P' + G.net.player + (G.net.player === 2 ? '（加入方）' : '（主机）') + ' · ' + BUILD);
       }
     }
     updateNetState();
@@ -867,7 +876,7 @@
 
   // 主机：把权威状态广播给加入方
   function sendNetState() {
-    if (G.mode !== 'net' || G.net.player !== 1 || !G.net.matched) return;
+    if (G.mode !== 'net' || G.net.player === 2 || !G.net.matched) return;
     if (G.phase !== 'playing' && G.phase !== 'over') return;
     var now = performance.now();
     if (now - G.netSentAt < 100) return;
@@ -877,6 +886,7 @@
       t: Math.round(G.t * 100) / 100,
       kills: G.kills,
       energy: G.energy,
+      ack: G.net.ackCount || 0,
       over: !!G.over,
       winner: G.winner,
       units: G.units.map(function (u) {
@@ -895,11 +905,17 @@
 
   // 加入方：套用主机的快照（位置做插值，避免抖动）
   function applyNetState(msg) {
-    if (G.mode !== 'net' || G.net.player !== 2) return;
+    if (G.mode !== 'net' || !G.mirror) return;
     if (G.phase !== 'playing') return;
     if (typeof msg.t === 'number') G.t = Math.max(G.t, msg.t);
     if (msg.kills) G.kills = msg.kills;
     if (msg.energy) G.energy = msg.energy;
+    // 主机回报"已处理多少条本机操作"，用来确认操作链路是否通了
+    var ack = Number(msg.ack) || 0;
+    if (ack > (G.net.hostAck || 0)) {
+      if (!G.net.hostAck) toast('主机已收到你的操作');
+      G.net.hostAck = ack;
+    }
     (msg.units || []).forEach(function (s) {
       var u = null;
       for (var i = 0; i < G.units.length; i++) {
@@ -928,6 +944,7 @@
     if (G.mode !== 'net' || G.mirror || G.phase !== 'playing') return;
     var h = G.heroes[1];
     if (!h) return;
+    G.net.ackCount = (G.net.ackCount || 0) + 1;
     if (msg.action === 'move') {
       if (!h.alive) return;
       if (typeof msg.x === 'number' && typeof msg.y === 'number') {
@@ -1914,12 +1931,18 @@
     G.eeg.noneAt = -9;
     G.net.peerLockId = 0;
     G.net.guestLockSent = -1;
+    G.net.ackCount = 0;
+    G.net.hostAck = 0;
     clampCam();
     updateHud();
 
     if (G.mode === 'demo') callout('自 动 演 示', '双方 AI 对战', '');
     else if (role === 'guest') callout('战 斗 开 始', '加入方 · 画面镜像主机', '');
     else callout('战 斗 开 始', G.mode === 'net' ? '等待双方脑电信号' : '悬停锁定 · 专注出手 · 回泉水回血', '');
+
+    if (G.mode === 'net') {
+      toast('联机 ' + (G.mirror ? '加入方 P2 · 镜像端' : '主机 P1') + ' · ' + BUILD);
+    }
   }
 
   function endMatch() {
