@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>脑控攻防竞技场 · BCI Arena</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --gold: #c8aa6e;
+    --gold-2: #f0e6d2;
+    --teal: #0ac8b9;
+    --line: rgba(200, 170, 110, .28);
+    --bg: #01070c;
+    --text: #e8e3d5;
+    --dim: #9c9585;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.75;
+  }
+  a { color: var(--gold-2); text-decoration: none; }
+  a:hover { color: #fff; }
+
+  .stage { position: relative; overflow: hidden; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .art {
+    position: absolute; top: 0; bottom: 0; width: 44%;
+    background-size: cover; background-position: center;
+    opacity: .42; filter: saturate(1.05) contrast(1.05);
+  }
+  .art.left {
+    left: 0;
+    background-image: url("assets/moba/hero_fire_splash.jpg");
+    -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 96%);
+    mask-image: linear-gradient(90deg, #000 30%, transparent 96%);
+  }
+  .art.right {
+    right: 0;
+    background-image: url("assets/moba/hero_water_splash.jpg");
+    -webkit-mask-image: linear-gradient(270deg, #000 30%, transparent 96%);
+    mask-image: linear-gradient(270deg, #000 30%, transparent 96%);
+  }
+  .glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(60% 55% at 22% 60%, rgba(255, 110, 40, .18), transparent 68%),
+      radial-gradient(60% 55% at 78% 40%, rgba(60, 190, 255, .16), transparent 68%),
+      radial-gradient(90% 80% at 50% 50%, rgba(2, 10, 16, .25) 20%, rgba(1, 7, 12, .92) 78%, #01060a 100%);
+  }
+  .grid {
+    position: absolute; inset: 0; opacity: .16; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(200, 170, 110, .12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(200, 170, 110, .12) 1px, transparent 1px);
+    background-size: 68px 68px;
+    -webkit-mask-image: radial-gradient(60% 60% at 50% 50%, #000, transparent 78%);
+    mask-image: radial-gradient(60% 60% at 50% 50%, #000, transparent 78%);
+  }
+
+  .panel {
+    position: relative; z-index: 3; width: 100%; max-width: 1120px;
+    padding: 7vh 28px 6vh; text-align: center;
+  }
+  .kicker { font-size: 11px; letter-spacing: .62em; text-indent: .62em; color: rgba(200, 170, 110, .85); }
+  h1 {
+    margin: 8px 0 0; font-weight: 400;
+    font-family: "Georgia", "Noto Serif SC", serif;
+    font-size: clamp(38px, 6vw, 68px);
+    letter-spacing: .14em; text-indent: .14em;
+    background: linear-gradient(180deg, #fff8e6 6%, #e8cd90 46%, #a67c33 97%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(200, 170, 110, .3));
+  }
+  .sub { margin: 14px auto 0; max-width: 760px; color: var(--dim); font-size: 15px; }
+  .divider {
+    width: 240px; height: 1px; margin: 26px auto;
+    background: linear-gradient(90deg, transparent, rgba(200, 170, 110, .75), transparent);
+  }
+
+  .modes { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+  .mode {
+    position: relative; flex: 0 0 232px; width: 232px; padding: 26px 16px 24px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    background: linear-gradient(180deg, rgba(9, 32, 42, .86), rgba(2, 11, 18, .92));
+    border: 1px solid var(--line);
+    clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+    transition: transform .22s, border-color .22s, box-shadow .22s, background .22s;
+  }
+  .mode::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+    opacity: .35; transition: opacity .22s;
+  }
+  .mode:hover {
+    transform: translateY(-6px);
+    border-color: rgba(240, 230, 210, .7);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, .55), 0 0 34px rgba(200, 170, 110, .18);
+    background: linear-gradient(180deg, rgba(18, 46, 56, .9), rgba(3, 15, 22, .94));
+  }
+  .mode:hover::after { opacity: 1; }
+  .mode svg { width: 44px; height: 44px; fill: none; stroke: var(--gold-2); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .mode:hover svg { stroke: #fff; filter: drop-shadow(0 0 10px rgba(200, 170, 110, .8)); }
+  .mode b { font-size: 19px; font-weight: 400; letter-spacing: .16em; text-indent: .16em; color: var(--gold-2); }
+  .mode span { font-size: 12px; color: var(--dim); letter-spacing: .04em; }
+
+  .body { position: relative; z-index: 2; background: linear-gradient(180deg, #01070c, #020b12 40%, #01070c); padding: 8px 24px 72px; }
+  .wrap { max-width: 940px; margin: 0 auto; }
+  h2 {
+    font-weight: 400; font-size: 20px; letter-spacing: .12em;
+    color: var(--gold-2); margin: 46px 0 14px; padding-left: 12px;
+    border-left: 2px solid var(--gold);
+  }
+  p { color: #cfc9ba; font-size: 14.5px; }
+  ul { color: #cfc9ba; font-size: 14.5px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid rgba(200, 170, 110, .14); }
+  th { color: var(--gold); font-weight: 400; letter-spacing: .06em; }
+  td { color: #cfc9ba; }
+  code {
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 13px;
+    background: rgba(200, 170, 110, .1); border: 1px solid rgba(200, 170, 110, .18);
+    padding: 1px 6px; border-radius: 4px; color: #f0e6d2;
+  }
+  pre {
+    background: rgba(4, 16, 24, .9); border: 1px solid var(--line);
+    padding: 16px 18px; overflow-x: auto; font-size: 13px; line-height: 1.7;
+    clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  }
+  pre code { background: none; border: 0; padding: 0; color: #cfe8e4; }
+  .note {
+    font-size: 13px; color: #b6ab92; border-left: 2px solid rgba(200, 170, 110, .4);
+    padding: 2px 0 2px 12px; margin: 14px 0;
+  }
+  .links { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; margin-top: 34px; font-size: 13.5px; }
+  .links a { border-bottom: 1px solid rgba(200, 170, 110, .35); padding-bottom: 1px; }
+  footer { text-align: center; color: #6f6a5f; font-size: 12px; padding: 34px 0 46px; letter-spacing: .08em; }
+  footer a { color: #8d8574; }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="art left"></div>
+  <div class="art right"></div>
+  <div class="grid"></div>
+  <div class="glow"></div>
+
+  <div class="panel">
+    <div class="kicker">BCI ARENA</div>
+    <h1>脑控攻防竞技场</h1>
+    <p class="sub">用脑电操控的 1v1 实时对战：专注出手、放松蓄能，鼠标移动并锁定目标，推掉对方防御塔后摧毁水晶塔获胜。</p>
+    <div class="divider"></div>
+
+    <div class="modes">
+      <a class="mode" href="moba.html?mode=demo&autostart=1">
+        <svg viewBox="0 0 48 48"><path d="M17 11l21 13-21 13z"/></svg>
+        <b>自动演示</b>
+        <span>双方 AI 对战 · 无需设备</span>
+      </a>
+      <a class="mode" href="moba.html?mode=ws">
+        <svg viewBox="0 0 48 48"><path d="M8 30a16 16 0 0 1 32 0"/><path d="M14 33a10 10 0 0 1 20 0"/><path d="M20 36a4 4 0 0 1 8 0"/><circle cx="24" cy="41" r="1.6"/></svg>
+        <b>单人脑电</b>
+        <span>本机解码桥 · 对战 AI</span>
+      </a>
+      <a class="mode" href="moba.html?mode=net">
+        <svg viewBox="0 0 48 48"><circle cx="17" cy="18" r="6"/><circle cx="33" cy="21" r="5"/><path d="M6 39c0-6 5-10 11-10s11 4 11 10"/><path d="M30 29c6 0 11 4 11 10"/></svg>
+        <b>联机对战</b>
+        <span>两台机器 · 各跑一个桥</span>
+      </a>
+    </div>
+
+    <div class="links">
+      <a href="https://github.com/zqi06676-oss/naokong">GitHub 仓库</a>
+      <a href="https://github.com/zqi06676-oss/naokong#readme">完整 README</a>
+    </div>
+  </div>
+</div>
+
+<div class="body">
+  <div class="wrap">
+
+    <h2>玩法规则</h2>
+    <ul>
+      <li>单线路地图，双方各有 1 座防御塔 + 1 座水晶塔。</li>
+      <li>防御塔没拆之前水晶塔受保护，打不动。</li>
+      <li>英雄阵亡 7 秒后在泉水复活；生命值只在己方泉水范围内回复，脱战不会自动回血。</li>
+      <li>「专注」= 3 秒攻击窗口，消耗 1 点能量；「放松」= 蓄能 +1 点（初始 3 点，上限 5 点），下一击伤害加成。</li>
+      <li>单人模式下敌方英雄由 AI 操作，会追杀、推塔、残血回城。</li>
+    </ul>
+
+    <h2>操作方式</h2>
+    <table>
+      <tr><th>操作</th><th>方式</th></tr>
+      <tr><td>移动</td><td>鼠标左键 / 右键点击地面</td></tr>
+      <tr><td>锁定目标</td><td>鼠标悬停到敌方英雄、防御塔、水晶塔上（出现红色锁定环）</td></tr>
+      <tr><td>攻击</td><td>锁定目标 + 脑电识别到「专注」，在射程内才出手</td></tr>
+      <tr><td>蓄能</td><td>脑电识别到「放松」</td></tr>
+      <tr><td>键盘兜底</td><td><code>空格</code> 攻击 · <code>C</code> 蓄能</td></tr>
+    </table>
+    <p class="note">联机时主机（P1 祝融）与加入方（P2 共工）操作完全一致：加入方的点击与悬停锁定会转发给主机执行。</p>
+
+    <h2>本地运行</h2>
+    <pre><code># 依赖
+python -m pip install -r 交付材料/02_系统代码/脑控攻防竞技场_系统代码/requirements.txt
+
+# 网页
+python -m http.server 8125 --directory game
+
+# 解码桥（单人，从 MultiDevice 的 TCP 转发端口取数据）
+python bridge.py --source tcp --port 9000 --paradigm state</code></pre>
+    <p>联机对战：主机 <code>--net host --room 2333 --peer-port 9100</code>，加入方 <code>--net guest --peer &lt;主机IP&gt; --room 2333 --peer-port 9100</code>，两边进同一房间号即可匹配。</p>
+
+    <h2>脑电判定</h2>
+    <p>每 3 秒一个判定窗口，用 alpha 相对功率与开局静息态基线的比值判定：高于基线 77.5% 判为放松，否则判为专注；两者谁占比高判谁，不会出现「都不出招」。开局先静息采 10 秒定死基线，整局不漂移。</p>
+
+    <p class="note">线上页面是 https，浏览器会拦截本机 <code>ws://127.0.0.1:8765</code>，真实脑电对局请在本地运行上面的命令；线上可以直接玩「自动演示」。</p>
+
+    <footer>
+      脑控攻防竞技场 · BCI Arena ·
+      <a href="https://github.com/zqi06676-oss/naokong">github.com/zqi06676-oss/naokong</a>
+    </footer>
+  </div>
+</div>
+
+</body>
+</html>
