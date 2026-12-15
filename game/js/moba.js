@@ -88,7 +88,7 @@
     diag: null,
     checkReady: false,
     checkSource: '',
-    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '', peerLockId: 0, guestLockSent: -1 },
+    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '', peerLockId: 0, guestLockSent: -1, warnAt: -9, driftWarnAt: -9 },
     mirror: false,
     netSentAt: 0
   };
@@ -818,17 +818,36 @@
       toast(msg.detail || '联机断开');
     }
     // 身份确认后立刻纠正桥的数据流向：加入方必须是 P2，否则本机脑电会喂给 P1
-    if (G.mode === 'net' && G.net.player && G.net.player !== was && G.eeg.status === 'open') {
-      sendBridge({ type: 'game_mode', mode: 'net', player: G.net.player });
-      sendBridge({
-        type: 'net_lobby',
-        room: el.netRoom.value.trim() || G.net.room,
-        name: G.net.player === 2 ? '共工 P2' : '祝融 P1'
-      });
-      if (G.phase === 'playing') toast('联机身份已确认 P' + G.net.player + ' · 建议重新开始一局');
+    if (G.mode === 'net' && G.net.player && G.net.player !== was) {
+      if (G.eeg.status === 'open') {
+        sendBridge({ type: 'game_mode', mode: 'net', player: G.net.player });
+        sendBridge({
+          type: 'net_lobby',
+          room: el.netRoom.value.trim() || G.net.room,
+          name: G.net.player === 2 ? '共工 P2' : '祝融 P1'
+        });
+      }
+      if (G.phase === 'playing') {
+        applyNetRole();
+        toast('联机身份已切到 P' + G.net.player + (G.net.player === 2 ? '（加入方）' : '（主机）'));
+      }
     }
     updateNetState();
     if (el.checkModal && !el.checkModal.classList.contains('hidden')) runChecks();
+  }
+
+  // 联机身份可能比开局晚到：随时把「我玩谁 / 是否镜像」摆正，不用重开一局
+  function applyNetRole() {
+    if (G.mode !== 'net') return;
+    var guest = G.net.player === 2;
+    G.mirror = guest;
+    G.player = guest ? G.heroes[1] : G.heroes[0];
+    G.enemy = guest ? G.heroes[0] : G.heroes[1];
+    G.player.moveTarget = null;
+    if (el.dockImg) {
+      el.dockImg.src = G.player.portrait;
+      el.dockName.textContent = G.player.name;
+    }
   }
 
   function updateNetState() {
@@ -906,7 +925,7 @@
 
   // 主机：套用加入方发来的鼠标操作（移动 / 锁定），让 B 机的手感和 A 机一致
   function applyPeerInput(msg) {
-    if (G.mode !== 'net' || G.net.player !== 1 || G.mirror || G.phase !== 'playing') return;
+    if (G.mode !== 'net' || G.mirror || G.phase !== 'playing') return;
     var h = G.heroes[1];
     if (!h) return;
     if (msg.action === 'move') {
@@ -935,7 +954,47 @@
   function guestSendLock(id) {
     if (G.net.guestLockSent === id) return;
     G.net.guestLockSent = id;
-    sendBridge({ type: 'net_input', action: 'lock', targetId: id });
+    guestSendInput({ action: 'lock', targetId: id });
+  }
+
+  // 加入方所有本机操作都从这一个口子发给主机；发不出去就明确提示
+  function guestSendInput(o) {
+    var msg = { type: 'net_input', player: 2, action: o.action };
+    if (o.x !== undefined) msg.x = o.x;
+    if (o.y !== undefined) msg.y = o.y;
+    if (o.targetId !== undefined) msg.targetId = o.targetId;
+    var ok = sendBridge(msg);
+    if (!ok && G.t - G.net.warnAt > 2.5) {
+      G.net.warnAt = G.t;
+      toast('联机桥没连上：这条操作发不出去');
+    }
+    return ok;
+  }
+
+  // 加入方：本地先跟着鼠标走一步，主机快照回来后再自动对齐
+  function guestLocalMove(dt) {
+    var me = G.player;
+    if (!me || !me.alive || !me.moveTarget) return;
+    var dx = me.moveTarget.x - me.x, dy = me.moveTarget.y - me.y;
+    var d = Math.hypot(dx, dy);
+    if (d < 6) {
+      me.moveTarget = null;
+      // 走到位了但主机快照还在原地：说明主机端没收到操作
+      if (typeof me.sx === 'number' && Math.hypot(me.sx - me.x, me.sy - me.y) > 90 &&
+          G.t - G.net.driftWarnAt > 6) {
+        G.net.driftWarnAt = G.t;
+        toast('主机没同步到这个位置：主机端的 bridge.py / moba.js 可能还是旧版');
+      }
+      me.sx = me.x;
+      me.sy = me.y;
+      return;
+    }
+    var step = Math.min(d, me.speed * dt);
+    me.x += dx / d * step;
+    me.y += dy / d * step;
+    if (Math.abs(dx) > 2) me.face = dx > 0 ? 1 : -1;
+    me.moving = true;
+    me.runPhase += dt * 8;
   }
 
   // 一次解码 = 3 秒出招窗口
@@ -1014,9 +1073,10 @@
       var p = G.player;
       if (!p || !p.alive) return;
 
-      // 加入方本机不跑战斗逻辑，点击位置转给主机执行
-      if (G.mirror) {
-        sendBridge({ type: 'net_input', action: 'move', x: Math.round(w.x), y: Math.round(w.y) });
+      // 加入方：本机先动起来，同时把指令发给主机执行
+      if (G.mode === 'net' && G.net.player === 2) {
+        p.moveTarget = { x: w.x, y: w.y };
+        guestSendInput({ action: 'move', x: Math.round(w.x), y: Math.round(w.y) });
         ring(w.x, w.y, 'rgba(200,170,110,.55)', 18, 0.4);
         return;
       }
@@ -1041,7 +1101,7 @@
       if (!act || G.mode === 'demo') return;
       if (k === ' ') e.preventDefault();
       // 加入方的按键同样交给主机执行，两边操作方式完全一致
-      if (G.mirror) sendBridge({ type: 'net_input', action: act });
+      if (G.mirror) guestSendInput({ action: act });
       else applyEEG(G.mode === 'net' && G.net.player === 2 ? 2 : 1, act, 1);
     });
   }
@@ -1096,12 +1156,15 @@
     }
   }
 
-  // 加入方：只做插值渲染，逻辑全在主机
+  // 加入方：本地先跟手，其余单位按主机快照插值；判定与伤害仍在主机
   function mirrorTick(dt) {
+    guestLocalMove(dt);
     var k = 1 - Math.exp(-14 * dt);
     for (var i = 0; i < G.units.length; i++) {
       var u = G.units[i];
-      if (typeof u.sx === 'number') {
+      // 自己这方还在本地走动时先不吃快照，避免被拉回去来回抖
+      var localSelf = (u === G.player && u.moveTarget);
+      if (!localSelf && typeof u.sx === 'number') {
         u.moving = Math.abs(u.sx - u.x) + Math.abs(u.sy - u.y) > 2;
         u.x = lerp(u.x, u.sx, k);
         u.y = lerp(u.y, u.sy, k);
@@ -1831,11 +1894,9 @@
 
     // 联机角色：主机玩 P1，加入方玩 P2（画面镜像主机权威状态）
     var role = 'local';
-    if (G.mode === 'net') role = G.net.player === 2 ? 'guest' : 'host';
-    G.mirror = role === 'guest';
-    if (role === 'guest') {
-      G.player = G.heroes[1];
-      G.enemy = G.heroes[0];
+    if (G.mode === 'net') {
+      applyNetRole();
+      role = G.mirror ? 'guest' : 'host';
     }
     // 单人模式与自动演示由 AI 接管敌方；联机模式两边都是真人
     G.player.control = G.mode === 'demo' ? 'ai' : 'eeg';
