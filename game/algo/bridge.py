@@ -58,7 +58,7 @@ from state import StateDecoder, StateSynthEEG
 FREQS = (6.0, 15.0)
 ACTION_BY_FREQ = {6.0: "attack", 15.0: "charge"}
 # 代码版本，启动和诊断面板都会显示；用来确认“跑的是不是最新代码”
-BRIDGE_VERSION = "2026-12-15-g"
+BRIDGE_VERSION = "2026-12-15-h"
 
 
 def parse_channels(text):
@@ -948,8 +948,16 @@ class Bridge:
                                              "或「启动_解码桥_联机加入方.bat」重启；只想单人玩请回到首页选「单人脑电」"})
 
     async def forward_local_input(self, msg):
-        """加入方键盘兜底：把动作直接转给主机。"""
+        """加入方：把本机鼠标操作（移动 / 锁定）和键盘兜底动作转给主机。"""
         action = msg.get("action")
+        if action in ("move", "lock"):
+            payload = {"type": "net_input", "action": action}
+            for k in ("x", "y", "targetId"):
+                if msg.get(k) is not None:
+                    payload[k] = msg.get(k)
+            if not await self._peer_send(payload):
+                print("[NET] 本机鼠标操作未送出：主机未连接")
+            return
         if action not in ("attack", "charge"):
             return
         window = self.window or {}
@@ -969,6 +977,17 @@ class Bridge:
             payload["attempt"] = a
         if not await self._peer_send(payload):
             print("[NET] 本机输入未送出：主机未连接")
+
+    async def _inject_peer_input(self, msg):
+        """主机：把加入方的鼠标操作（移动 / 锁定）注入本机游戏。"""
+        action = msg.get("action")
+        if action not in ("move", "lock"):
+            return
+        payload = {"type": "peer_input", "player": 2, "action": action}
+        for k in ("x", "y", "targetId"):
+            if msg.get(k) is not None:
+                payload[k] = msg.get(k)
+        await self._send_game(payload)
 
     async def _inject_peer_action(self, msg):
         """主机：把对手的动作注入本机游戏（player=2）。"""
@@ -1075,6 +1094,9 @@ class Bridge:
                 elif t == "net_action":
                     if peer["matched"]:
                         await self._inject_peer_action(msg)
+                elif t == "net_input":
+                    if peer["matched"]:
+                        await self._inject_peer_input(msg)
                 elif t == "ping":
                     try:
                         writer.write((json.dumps({"type": "pong"}) + "\n").encode("utf-8"))

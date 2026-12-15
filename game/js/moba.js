@@ -88,7 +88,7 @@
     diag: null,
     checkReady: false,
     checkSource: '',
-    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '' },
+    net: { player: 0, room: '', matched: false, peer: '', state: 'none', detail: '', peerLockId: 0, guestLockSent: -1 },
     mirror: false,
     netSentAt: 0
   };
@@ -508,19 +508,25 @@
     var canAttack = ai ? !!h.aiAttack : (h.attackUntil > G.t);
     var foe = h.team === 0 ? G.enemy : G.player;
 
-    // 鼠标悬停锁定：光标压在哪个敌方单位身上就锁定谁，但出手仍要脑电识别
-    if (h === G.player && !ai) {
-      var lock = pickLockUnit(h);
-      G.lock = lock;
-      if (lock && !isVulnerable(lock) && G.t - G.lockWarnAt > 2.4) {
-        G.lockWarnAt = G.t;
-        toast('水晶塔受防御塔保护 · 先拆掉防御塔');
+    // 锁定：自己这方看鼠标悬停；联机时对方的锁定由对方机器发过来
+    var lock = null;
+    if (!ai) {
+      if (h === G.player) {
+        lock = pickLockUnit(h);
+        G.lock = lock;
+        if (lock && !isVulnerable(lock) && G.t - G.lockWarnAt > 2.4) {
+          G.lockWarnAt = G.t;
+          toast('水晶塔受防御塔保护 · 先拆掉防御塔');
+        }
+      } else if (G.mode === 'net' && G.net.player === 1) {
+        lock = unitById(G.net.peerLockId);
+        if (lock && (!lock.alive || lock.team === h.team)) lock = null;
       }
     }
 
     if (canAttack) {
       var target = ai ? pickAttackTarget(h, foe)
-        : ((G.lock && G.lock.alive && G.lock.team !== h.team && isVulnerable(G.lock)) ? G.lock : null);
+        : ((lock && isVulnerable(lock)) ? lock : null);
       if (target) {
         if (dist(h, target) <= h.range + target.r) {
           if (tryAttack(h, target)) h.moving = false;
@@ -558,7 +564,7 @@
 
   // 光标悬停锁定的敌方单位（英雄优先，其次防御塔 / 水晶塔）
   function pickLockUnit(h) {
-    if (!G.mouse.inside || G.mirror) return null;
+    if (!G.mouse.inside) return null;
     // 镜头会跟着光标漂移，每帧用屏幕坐标反算世界坐标，光标才不会"偏离"
     var w = screenToWorld(G.mouse.sx, G.mouse.sy);
     var wx = w.x, wy = w.y;
@@ -574,6 +580,14 @@
       if (score < bs) { bs = score; best = u; }
     }
     return best;
+  }
+
+  function unitById(id) {
+    if (!id) return null;
+    for (var i = 0; i < G.units.length; i++) {
+      if (G.units[i].id === id) return G.units[i];
+    }
+    return null;
   }
 
   /* ---------------- AI ---------------- */
@@ -779,6 +793,10 @@
       applyNetState(msg);
       return;
     }
+    if (msg.type === 'peer_input') {
+      applyPeerInput(msg);
+      return;
+    }
     if (msg.type === 'selection' || msg.type === 'net_action') {
       if (G.mirror) return;
       var pid = msg.player === 2 ? 2 : 1;
@@ -886,6 +904,40 @@
     }
   }
 
+  // 主机：套用加入方发来的鼠标操作（移动 / 锁定），让 B 机的手感和 A 机一致
+  function applyPeerInput(msg) {
+    if (G.mode !== 'net' || G.net.player !== 1 || G.mirror || G.phase !== 'playing') return;
+    var h = G.heroes[1];
+    if (!h) return;
+    if (msg.action === 'move') {
+      if (!h.alive) return;
+      if (typeof msg.x === 'number' && typeof msg.y === 'number') {
+        h.moveTarget = { x: msg.x, y: msg.y };
+        ring(msg.x, msg.y, 'rgba(200,170,110,.4)', 14, 0.35);
+      }
+    } else if (msg.action === 'lock') {
+      G.net.peerLockId = Number(msg.targetId) || 0;
+    }
+  }
+
+  // 加入方：本地只渲染，鼠标操作全部转给主机；锁定的目标也要同步过去
+  function guestLockTick() {
+    if (!G.player || !G.player.alive) {
+      G.lock = null;
+      guestSendLock(0);
+      return;
+    }
+    var lock = pickLockUnit(G.player);
+    G.lock = lock;
+    guestSendLock(lock ? lock.id : 0);
+  }
+
+  function guestSendLock(id) {
+    if (G.net.guestLockSent === id) return;
+    G.net.guestLockSent = id;
+    sendBridge({ type: 'net_input', action: 'lock', targetId: id });
+  }
+
   // 一次解码 = 3 秒出招窗口
   function applyEEG(player, action, conf) {
     var idx = player === 2 ? 1 : 0;
@@ -955,12 +1007,19 @@
     canvas.addEventListener('mouseleave', function () { G.mouse.inside = false; });
 
     canvas.addEventListener('mousedown', function (e) {
-      if (G.phase !== 'playing' || G.over || G.mirror) return;
+      if (G.phase !== 'playing' || G.over) return;
       if (e.button !== 0 && e.button !== 2) return;
       e.preventDefault();
       var w = screenToWorld(e.clientX, e.clientY);
       var p = G.player;
-      if (!p.alive) return;
+      if (!p || !p.alive) return;
+
+      // 加入方本机不跑战斗逻辑，点击位置转给主机执行
+      if (G.mirror) {
+        sendBridge({ type: 'net_input', action: 'move', x: Math.round(w.x), y: Math.round(w.y) });
+        ring(w.x, w.y, 'rgba(200,170,110,.55)', 18, 0.4);
+        return;
+      }
 
       var u = pickUnitAt(w.x, w.y, 78 / G.scale);
       if (u && u.team !== p.team && u.alive) {
@@ -978,12 +1037,12 @@
       var k = e.key.toLowerCase();
       if (k === 'escape') { closeCheck(); return; }
       if (G.phase !== 'playing') return;
-      if (k === ' ') {
-        e.preventDefault();
-        if (G.mode !== 'demo') applyEEG(1, 'attack', 1);
-      } else if (k === 'c') {
-        if (G.mode !== 'demo') applyEEG(1, 'charge', 1);
-      }
+      var act = k === ' ' ? 'attack' : (k === 'c' ? 'charge' : '');
+      if (!act || G.mode === 'demo') return;
+      if (k === ' ') e.preventDefault();
+      // 加入方的按键同样交给主机执行，两边操作方式完全一致
+      if (G.mirror) sendBridge({ type: 'net_input', action: act });
+      else applyEEG(G.mode === 'net' && G.net.player === 2 ? 2 : 1, act, 1);
     });
   }
 
@@ -1053,6 +1112,7 @@
     }
     fxTick(dt);
     updateCamera(dt);
+    guestLockTick();
     if (G.calloutUntil && G.t > G.calloutUntil) {
       el.callout.classList.remove('show');
       G.calloutUntil = 0;
@@ -1791,6 +1851,8 @@
     G.eeg.attempt = 0;
     G.eeg.waiting = false;
     G.eeg.noneAt = -9;
+    G.net.peerLockId = 0;
+    G.net.guestLockSent = -1;
     clampCam();
     updateHud();
 
