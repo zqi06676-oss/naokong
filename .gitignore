@@ -1,0 +1,6 @@
+# 原始脑电数据（单文件 101MB，超过 GitHub 单文件 100MB 上限）
+MyBDF.BDF
+
+# 系统 / 编辑器
+Thumbs.db
+.DS_Store

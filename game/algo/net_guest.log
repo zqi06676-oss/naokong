@@ -1,0 +1,12 @@
+模式：模拟（双方随机出招，用于界面联调）
+[算法] 预热完成 0.06s
+[NET] 联机角色：加入方（P2·共工），目标主机 127.0.0.1:9100
+[WS] 等待游戏连接 ws://127.0.0.1:8766 （浏览器选“脑电接入/联机对战”或 URL 加 ?mode=ws|net）
+按 Ctrl+C 退出
+[NET] 已连接主机 127.0.0.1:9100
+[WS] 游戏已连接
+[WS] game_hello  freqs={'attack': 8, 'defend': 10, 'charge': 12}  net=guest
+[NET] 请求加入房间：T1（GuestPC）
+[NET] 已加入主机房间 T1（对手：HostPC）
+  stimulus_on R1 A1 window=1500ms
+[R1 A1] +0.85s P2 defend ρ=0.93 SNR=  0.0

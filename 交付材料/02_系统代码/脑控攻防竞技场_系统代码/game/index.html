@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>脑控攻防竞技场 · BCI ARENA</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --gold: #c8aa6e;
+    --gold-2: #f0e6d2;
+    --teal: #0ac8b9;
+    --line: rgba(200, 170, 110, .3);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #01070c; color: #e8e3d5;
+    font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased; user-select: none;
+  }
+
+  .stage { position: fixed; inset: 0; overflow: hidden; }
+
+  .art {
+    position: absolute; top: 0; bottom: 0; width: 46%;
+    background-size: cover; background-position: center;
+    opacity: .55; filter: saturate(1.05) contrast(1.05);
+  }
+  .art.left {
+    left: 0;
+    background-image: url("assets/moba/hero_fire_splash.jpg");
+    -webkit-mask-image: linear-gradient(90deg, #000 34%, transparent 96%);
+    mask-image: linear-gradient(90deg, #000 34%, transparent 96%);
+  }
+  .art.right {
+    right: 0;
+    background-image: url("assets/moba/hero_water_splash.jpg");
+    -webkit-mask-image: linear-gradient(270deg, #000 34%, transparent 96%);
+    mask-image: linear-gradient(270deg, #000 34%, transparent 96%);
+  }
+  .glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(60% 55% at 22% 60%, rgba(255, 110, 40, .22), transparent 68%),
+      radial-gradient(60% 55% at 78% 40%, rgba(60, 190, 255, .2), transparent 68%),
+      radial-gradient(90% 80% at 50% 50%, rgba(2, 10, 16, .3) 20%, rgba(1, 7, 12, .92) 78%, #01060a 100%);
+  }
+  .grid {
+    position: absolute; inset: 0; opacity: .18; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(200, 170, 110, .12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(200, 170, 110, .12) 1px, transparent 1px);
+    background-size: 68px 68px;
+    -webkit-mask-image: radial-gradient(60% 60% at 50% 50%, #000, transparent 78%);
+    mask-image: radial-gradient(60% 60% at 50% 50%, #000, transparent 78%);
+  }
+
+  .panel {
+    position: relative; z-index: 3; height: 100%;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 26px; padding: 4vh 24px;
+  }
+
+  .kicker {
+    font-size: 11px; letter-spacing: .62em; text-indent: .62em;
+    color: rgba(200, 170, 110, .85);
+  }
+
+  h1 {
+    margin: 4px 0 0; font-weight: 400;
+    font-family: "Georgia", "Noto Serif SC", serif;
+    font-size: clamp(42px, 7.2vh, 76px);
+    letter-spacing: .14em; text-indent: .14em;
+    background: linear-gradient(180deg, #fff8e6 6%, #e8cd90 46%, #a67c33 97%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 6px 24px rgba(200, 170, 110, .3));
+  }
+
+  .divider {
+    width: 220px; height: 1px; margin: 2px 0 6px;
+    background: linear-gradient(90deg, transparent, rgba(200, 170, 110, .75), transparent);
+  }
+
+  .modes { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-top: 8px; }
+
+  .mode {
+    position: relative; flex: 0 0 236px; width: 236px; padding: 30px 18px 28px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    text-decoration: none;
+    background: linear-gradient(180deg, rgba(9, 32, 42, .86), rgba(2, 11, 18, .92));
+    border: 1px solid var(--line);
+    clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+    cursor: pointer; transition: transform .22s, border-color .22s, box-shadow .22s, background .22s;
+  }
+  .mode::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+    opacity: .35; transition: opacity .22s;
+  }
+  .mode:hover {
+    transform: translateY(-6px);
+    border-color: rgba(240, 230, 210, .7);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, .55), 0 0 34px rgba(200, 170, 110, .18);
+    background: linear-gradient(180deg, rgba(18, 46, 56, .9), rgba(3, 15, 22, .94));
+  }
+  .mode:hover::after { opacity: 1; }
+
+  .mode svg { width: 46px; height: 46px; fill: none; stroke: var(--gold-2); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  .mode b { font-size: 21px; font-weight: 400; letter-spacing: .16em; text-indent: .16em; color: var(--gold-2); }
+  .mode:hover svg { stroke: #fff; filter: drop-shadow(0 0 10px rgba(200, 170, 110, .8)); }
+
+  @media (max-height: 780px), (max-width: 1080px) {
+    .panel { gap: 16px; }
+    .mode { flex: 0 0 196px; width: 196px; padding: 20px 12px 18px; gap: 10px; }
+    .mode svg { width: 38px; height: 38px; }
+    .mode b { font-size: 17px; }
+    h1 { font-size: clamp(34px, 6vh, 52px); }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="art left"></div>
+  <div class="art right"></div>
+  <div class="grid"></div>
+  <div class="glow"></div>
+
+  <div class="panel">
+    <div class="kicker">BCI ARENA</div>
+    <h1>脑控攻防竞技场</h1>
+    <div class="divider"></div>
+
+    <div class="modes">
+      <a class="mode" href="moba.html?mode=demo&autostart=1">
+        <svg viewBox="0 0 48 48"><path d="M17 11l21 13-21 13z"/></svg>
+        <b>自动演示</b>
+      </a>
+      <a class="mode" href="moba.html?mode=ws">
+        <svg viewBox="0 0 48 48"><path d="M8 30a16 16 0 0 1 32 0"/><path d="M14 33a10 10 0 0 1 20 0"/><path d="M20 36a4 4 0 0 1 8 0"/><circle cx="24" cy="41" r="1.6"/></svg>
+        <b>单人脑电</b>
+      </a>
+      <a class="mode" href="moba.html?mode=net">
+        <svg viewBox="0 0 48 48"><circle cx="17" cy="18" r="6"/><circle cx="33" cy="21" r="5"/><path d="M6 39c0-6 5-10 11-10s11 4 11 10"/><path d="M30 29c6 0 11 4 11 10"/></svg>
+        <b>联机脑电对战</b>
+      </a>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>脑控峡谷 · BCI RIFT</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/moba-mode.css">
+</head>
+<body>
+
+<div class="game" id="game">
+
+  <canvas id="world" class="world"></canvas>
+  <div class="world-vignette"></div>
+
+  <!-- 顶部：双方英雄 -->
+  <header class="top-hud">
+    <section class="hero-hud left" id="hud0">
+      <div class="face"><img src="assets/moba/hero_fire_splash.jpg" alt="祝融"></div>
+      <div class="hud-body">
+        <div class="hud-name"><b>祝融</b></div>
+        <div class="bar-hp"><i id="hp0"></i><span id="hpT0">950</span></div>
+      </div>
+    </section>
+    <div class="center-hud">
+      <div class="score"><b id="kill0">0</b><i>:</i><b id="kill1">0</b></div>
+      <div class="clock" id="clock">00:00</div>
+    </div>
+
+    <section class="hero-hud right" id="hud1">
+      <div class="hud-body">
+        <div class="hud-name"><b>共工</b></div>
+        <div class="bar-hp"><i id="hp1"></i><span id="hpT1">950</span></div>
+      </div>
+      <div class="face"><img src="assets/moba/hero_water_splash.jpg" alt="共工"></div>
+    </section>
+  </header>
+
+  <!-- 脑电 -->
+  <section class="eeg-card" id="eegCard">
+    <div class="eeg-head"><i class="eeg-dot" id="eegDot"></i><b>脑电</b><em id="eegConn">未连接</em></div>
+    <div class="eeg-state" id="eegState">待 命</div>
+    <div class="eeg-bar"><i id="eegBar"></i></div>
+  </section>
+
+  <div class="callout" id="callout"><b id="calloutMain"></b><em id="calloutSub"></em></div>
+
+  <div class="death-veil" id="deathVeil"><b id="deathTimer">6</b></div>
+
+  <!-- 底部：玩家 -->
+  <section class="dock" id="dock">
+    <div class="dock-portrait">
+      <img id="dockImg" src="assets/moba/hero_fire_splash.jpg" alt="">
+    </div>
+    <div class="dock-core">
+      <div class="dock-name"><b id="dockName">祝融</b></div>
+      <div class="bar-hp big"><i id="dockHp"></i><span id="dockHpT">950 / 950</span></div>
+      <div class="dock-pips" id="dockPips"></div>
+    </div>
+    <div class="dock-skills">
+      <div class="skill" id="skAttack"><span>专</span><b>专注 · 攻击</b></div>
+      <div class="skill" id="skCharge"><span>松</span><b>放松 · 蓄能</b></div>
+    </div>
+  </section>
+
+  <!-- 开始 -->
+  <div class="screen start" id="startScreen">
+    <div class="start-inner">
+      <h1>脑 控 峡 谷</h1>
+      <div class="mode-row" id="modeRow">
+        <button class="mode" data-mode="demo" type="button"><b>自动演示</b></button>
+        <button class="mode on" data-mode="ws" type="button"><b>单人脑电</b></button>
+        <button class="mode" data-mode="net" type="button"><b>联机脑电对战</b></button>
+      </div>
+      <div class="ws-row">
+        <input id="wsUrl" type="text" value="ws://127.0.0.1:8765" spellcheck="false">
+        <button id="btnConnect" type="button">连接解码桥</button>
+        <span id="wsState">未连接</span>
+      </div>
+      <div class="ws-row hidden" id="roomRow">
+        <input id="netRoom" type="text" placeholder="房间号" spellcheck="false">
+        <span id="netState">联机未匹配</span>
+      </div>
+      <div class="start-actions">
+        <button class="btn-ghost" id="btnCheck" type="button">开 始 前 检 查</button>
+        <button class="btn-start" id="btnStart" type="button">进 入 峡 谷</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 开始前检查 -->
+  <div class="check-modal hidden" id="checkModal">
+    <div class="check-panel">
+      <div class="check-head">
+        <div>
+          <div class="check-kicker">PRE-FLIGHT CHECK</div>
+          <h3>开 始 前 检 查</h3>
+        </div>
+        <button class="check-x" id="btnCheckClose" type="button">×</button>
+      </div>
+      <div class="check-body">
+        <div class="check-overall" id="checkOverall">正在读取解码桥状态…</div>
+        <div class="check-grid" id="checkGrid"></div>
+        <div class="check-hint" id="checkHint"></div>
+      </div>
+      <div class="check-foot">
+        <span class="check-tip-foot">红色项先解决；数值截图可直接发给开发排查。</span>
+        <div class="check-actions">
+          <button class="btn-ghost" id="btnCheckConnect" type="button">连接 / 重连</button>
+          <button class="btn-ghost" id="btnRecheck" type="button">重 新 检 测</button>
+          <button class="btn-start compact" id="btnCheckGo" type="button">继 续 开 始</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 结算 -->
+  <div class="screen end hidden" id="endScreen">
+    <div class="end-inner">
+      <h1 id="endTitle">胜 利</h1>
+      <p class="sub" id="endSub">敌方水晶塔已被摧毁</p>
+      <div class="end-stats" id="endStats"></div>
+      <div class="end-actions">
+        <button class="btn-start" id="btnAgain" type="button">再 战 一 局</button>
+        <button class="btn-ghost" id="btnHome" type="button">返回首页</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script src="js/moba.js?v=2026-12-15h"></script>
+</body>
+</html>
