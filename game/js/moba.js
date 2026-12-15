@@ -1,7 +1,7 @@
 /* =========================================================
    脑控峡谷 · 1V1 实时对战
    - 只有祝融、共工两名主角，鼠标点地移动，镜头跟随
-   - 鼠标指向谁就打谁（无需按键），单人模式敌方由 AI 操作
+   - 鼠标悬停即锁定目标，出手仍靠脑电识别（专注）；单人模式敌方由 AI 操作
    - 专注 → 3 秒强化普攻；放松 → 攒能量
    - 初始 3 点能量，脑电攻击消耗 1 点，蓄能 +1 点
    - 生命只在回到己方泉水（基地）范围内恢复
@@ -71,8 +71,9 @@
     viewW: VIEW_W,
     viewH: 700,
     mouse: { sx: 0, sy: 0, inside: false },
-    aim: null,
-    aimWarnAt: -9,
+    lock: null,
+    lockWarnAt: -9,
+    noLockHintAt: -9,
     over: false,
     winner: null,
     shake: 0,
@@ -247,8 +248,9 @@
     G.kills = [0, 0];
     G.over = false;
     G.winner = null;
-    G.aim = null;
-    G.aimWarnAt = -9;
+    G.lock = null;
+    G.lockWarnAt = -9;
+    G.noLockHintAt = -9;
     G.shake = 0;
     G.energy = [RULE.ENERGY_START, RULE.ENERGY_START];
     G.stats = { attacks: 0, charges: 0, none: 0, dmg: 0 };
@@ -382,7 +384,7 @@
     u.alive = false;
     u.hp = 0;
     u.moveTarget = null;
-    if (G.aim === u) G.aim = null;
+    if (G.lock === u) G.lock = null;
 
     if (u.kind === 'hero') {
       var killer = src && src.kind === 'hero' ? src : (u.lastAttacker && u.lastAttacker.kind === 'hero' ? u.lastAttacker : null);
@@ -506,35 +508,28 @@
     var canAttack = ai ? !!h.aiAttack : (h.attackUntil > G.t);
     var foe = h.team === 0 ? G.enemy : G.player;
 
-    // 鼠标指向即攻击：光标压住哪个敌方单位就打哪个，不需要按任何键
+    // 鼠标悬停锁定：光标压在哪个敌方单位身上就锁定谁，但出手仍要脑电识别
     if (h === G.player && !ai) {
-      var aim = pickAimUnit(h);
-      G.aim = aim;
-      if (aim) {
-        if (!isVulnerable(aim)) {
-          if (G.t - G.aimWarnAt > 2.4) {
-            G.aimWarnAt = G.t;
-            toast('水晶塔受防御塔保护 · 先拆掉防御塔');
-          }
-        } else if (dist(h, aim) <= h.range + aim.r) {
-          if (tryAttack(h, aim)) h.moving = false;
-        } else if (!h.moveTarget) {
-          // 站在那没别的事时，光标压住的目标在射程外就自己贴上去
-          var ang = Math.atan2(aim.y - h.y, aim.x - h.x);
-          var stand = h.range * 0.72 + aim.r;
-          h.moveTarget = { x: aim.x - Math.cos(ang) * stand, y: aim.y - Math.sin(ang) * stand };
-        }
+      var lock = pickLockUnit(h);
+      G.lock = lock;
+      if (lock && !isVulnerable(lock) && G.t - G.lockWarnAt > 2.4) {
+        G.lockWarnAt = G.t;
+        toast('水晶塔受防御塔保护 · 先拆掉防御塔');
       }
     }
 
     if (canAttack) {
-      var target = pickAttackTarget(h, foe);
+      var target = ai ? pickAttackTarget(h, foe)
+        : ((G.lock && G.lock.alive && G.lock.team !== h.team && isVulnerable(G.lock)) ? G.lock : null);
       if (target) {
         if (dist(h, target) <= h.range + target.r) {
           if (tryAttack(h, target)) h.moving = false;
         } else if (!h.moveTarget && !ai) {
           moveTo(h, target.x, target.y, dt);
         }
+      } else if (!ai && h === G.player && G.t - G.noLockHintAt > 2.6) {
+        G.noLockHintAt = G.t;
+        toast('先把光标悬停到目标身上锁定，再靠专注出手');
       }
     }
 
@@ -561,8 +556,8 @@
     return best;
   }
 
-  // 光标下的敌方单位（英雄优先，其次防御塔 / 水晶塔）
-  function pickAimUnit(h) {
+  // 光标悬停锁定的敌方单位（英雄优先，其次防御塔 / 水晶塔）
+  function pickLockUnit(h) {
     if (!G.mouse.inside || G.mirror) return null;
     // 镜头会跟着光标漂移，每帧用屏幕坐标反算世界坐标，光标才不会"偏离"
     var w = screenToWorld(G.mouse.sx, G.mouse.sy);
@@ -1641,8 +1636,8 @@
     }
   }
 
-  // 光标指向的攻击目标标记
-  function drawAimMark(u) {
+  // 锁定目标标记
+  function drawLockMark(u) {
     var rx = u.kind === 'hero' ? 46 : u.r + 6;
     var ry = rx * 0.37;
     var pulse = 0.6 + Math.sin(G.t * 8) * 0.3;
@@ -1691,7 +1686,7 @@
     drawProjectiles();
     drawParticles();
     drawFloaters();
-    if (G.aim && G.aim.alive) drawAimMark(G.aim);
+    if (G.lock && G.lock.alive) drawLockMark(G.lock);
   }
 
   /* =========================================================
@@ -1801,7 +1796,7 @@
 
     if (G.mode === 'demo') callout('自 动 演 示', '双方 AI 对战', '');
     else if (role === 'guest') callout('战 斗 开 始', '加入方 · 画面镜像主机', '');
-    else callout('战 斗 开 始', G.mode === 'net' ? '等待双方脑电信号' : '右键移动 · 光标指谁打谁 · 回泉水回血', '');
+    else callout('战 斗 开 始', G.mode === 'net' ? '等待双方脑电信号' : '悬停锁定 · 专注出手 · 回泉水回血', '');
   }
 
   function endMatch() {
@@ -2011,7 +2006,7 @@
 
     rows.push(checkRow('ok', '出招与能量',
       '模式 ' + modeLabel() + ' · 初始能量 ' + RULE.ENERGY_START + '/' + RULE.ENERGY_MAX
-      + ' · 专注攻击 -1 · 放松蓄能 +1 · 光标指向即普攻（不耗能量）'
+      + ' · 专注攻击 -1 · 放松蓄能 +1 · 光标悬停锁定（识别到专注才出手）'
       + ' · 攻击窗口 ' + G.stats.attacks
       + ' · 蓄能窗口 ' + G.stats.charges, ''));
 
